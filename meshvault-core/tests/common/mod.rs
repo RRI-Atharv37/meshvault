@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+pub mod e3;
+pub mod e4;
+
 use meshvault_core::fs::{EntryKind, SimFs};
 use meshvault_core::hash::{DeviceId, FolderUid, TeamId};
 use meshvault_core::ignore::IgnoreSet;

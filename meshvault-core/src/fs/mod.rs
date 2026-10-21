@@ -9,7 +9,7 @@ pub mod sim;
 #[cfg(windows)]
 pub mod windows;
 
-pub use sim::{FaultPlan, SimFs};
+pub use sim::{FaultPlan, FsCall, SimFs};
 #[cfg(windows)]
 pub use windows::WindowsFs;
 

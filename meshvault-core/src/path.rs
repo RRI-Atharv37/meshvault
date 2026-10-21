@@ -114,6 +114,22 @@ impl RelPath {
         Ok(RelPath(normalised))
     }
 
+    /// A path inside the metadata directory, for the engine's own files. Every component after
+    /// the directory is validated like any other; peers can never reach this constructor.
+    pub(crate) fn in_meta_dir(parts: &[&str]) -> Result<RelPath, PathError> {
+        let mut out = String::from(META_DIR);
+        for part in parts {
+            let part: String = part.nfc().collect();
+            check_component(&part)?;
+            out.push('/');
+            out.push_str(&part);
+        }
+        if out.len() > MAX_REL_PATH_BYTES {
+            return Err(PathError::TooLong);
+        }
+        Ok(RelPath(out))
+    }
+
     /// The path as a string.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -163,6 +179,10 @@ impl PathKey {
     /// The key as a string.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub(crate) fn from_stored(key: String) -> PathKey {
+        PathKey(key)
     }
 }
 

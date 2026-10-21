@@ -43,14 +43,14 @@ next. The app and the sync loop that ties the open crates together are closed.
 |---|---|
 | [`meshvault-engine`](meshvault-engine) | The `Engine` trait: peers, folders, status, events, errors, and the rules every implementation follows. |
 | [`meshvault-engine-test`](meshvault-engine-test) | `FakeEngine`, an in-memory engine, and the contract tests every `Engine` must pass. |
-| [`meshvault-core`](meshvault-core) | BLAKE3 hashing and FastCDC chunking (256 KiB / 1 MiB / 4 MiB), more building blocks to come. |
+| [`meshvault-core`](meshvault-core) | Hashing and chunking, path safety, the index and scanner, version vectors and conflict rules, signed updates and the team roster, the write-ahead journal, crash-safe apply and recovery, the 30-day trash and the mass-change guard. |
 
 ## Engine roadmap
 
 - [x] `Engine` contract and `FakeEngine` with contract tests
 - [x] Chunking and hashing: FastCDC and BLAKE3, with benchmarks
 - [x] Folder index and scanner over a simulated filesystem, with path safety
-- [ ] Version vectors, conflict rules, signed updates, device roster and revocation
+- [x] Version vectors, conflict rules, signed updates, device roster and revocation
 - [ ] Write-ahead journal, crash recovery, atomic apply, trash and a mass-change guard
 - [ ] Encrypted transport over QUIC with resume and relay fallback
 - [ ] Engine contract v2: held changes, trust updates and security alerts

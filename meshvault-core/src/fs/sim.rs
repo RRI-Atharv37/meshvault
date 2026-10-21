@@ -23,6 +23,26 @@ pub struct FaultPlan {
     pub torn_writes: bool,
 }
 
+/// One counted call, as recorded in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FsCall {
+    /// The method: `volume`, `metadata`, `read_dir`, `open_read`, `create_new`, `move`,
+    /// `remove_file`, `create_dir`, `meta_read`, `meta_write` or `flush_durable`.
+    pub op: &'static str,
+    /// The path or metadata name, empty if none.
+    pub path: String,
+}
+
+impl FsCall {
+    /// Whether the call changes the volume.
+    pub fn mutating(&self) -> bool {
+        matches!(
+            self.op,
+            "create_new" | "move" | "remove_file" | "create_dir" | "meta_write" | "flush_durable"
+        )
+    }
+}
+
 type ReadHook = Box<dyn FnMut(&SimFs) + Send>;
 
 #[derive(Clone)]
@@ -57,6 +77,7 @@ struct Inner {
     fail_opens: Vec<(String, FsError)>,
     hooks: Vec<(String, ReadHook)>,
     unrepresentable: Vec<(Option<String>, String)>,
+    log: Vec<FsCall>,
 }
 
 /// A cloneable handle to one simulated volume.
@@ -251,6 +272,7 @@ impl SimFs {
                 fail_opens: Vec::new(),
                 hooks: Vec::new(),
                 unrepresentable: Vec::new(),
+                log: Vec::new(),
             })),
             clock,
         }
@@ -260,9 +282,13 @@ impl SimFs {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn counted(&self) -> Result<MutexGuard<'_, Inner>, FsError> {
+    fn counted(&self, op: &'static str, path: &str) -> Result<MutexGuard<'_, Inner>, FsError> {
         let mut g = self.lock();
         g.calls += 1;
+        g.log.push(FsCall {
+            op,
+            path: path.to_string(),
+        });
         let n = g.calls;
         if g.plan.crash_at_call == Some(n) {
             g.crash();
@@ -298,6 +324,11 @@ impl SimFs {
     /// Drops everything not yet durable, as a power loss would.
     pub fn crash(&self) {
         self.lock().crash();
+    }
+
+    /// Every counted call so far, in order.
+    pub fn call_log(&self) -> Vec<FsCall> {
+        self.lock().log.clone()
     }
 
     /// How many counted calls have been made.
@@ -495,7 +526,7 @@ impl io::Write for SimWriter {
 
 impl FsWrite for SimWriter {
     fn flush_durable(&mut self) -> Result<(), FsError> {
-        let mut g = self.fs.counted()?;
+        let mut g = self.fs.counted("flush_durable", "")?;
         if g.epoch != self.epoch {
             return Err(FsError::Crashed);
         }
@@ -509,7 +540,7 @@ impl FsWrite for SimWriter {
 
 impl Fs for SimFs {
     fn volume(&self) -> Result<VolumeInfo, FsError> {
-        let g = self.counted()?;
+        let g = self.counted("volume", "")?;
         if !g.root_present {
             return Err(FsError::NotFound);
         }
@@ -520,7 +551,7 @@ impl Fs for SimFs {
     }
 
     fn metadata(&self, p: &RelPath) -> Result<Option<Meta>, FsError> {
-        let g = self.counted()?;
+        let g = self.counted("metadata", p.as_str())?;
         if matches!(g.walk_ancestors(p)?, Walk::Missing) {
             return Ok(None);
         }
@@ -540,7 +571,7 @@ impl Fs for SimFs {
     }
 
     fn read_dir(&self, p: Option<&RelPath>) -> Result<Vec<DirEntry>, FsError> {
-        let g = self.counted()?;
+        let g = self.counted("read_dir", p.map_or("", RelPath::as_str))?;
         if !g.root_present {
             return Err(FsError::NotFound);
         }
@@ -572,7 +603,10 @@ impl Fs for SimFs {
                 },
             })
             .collect();
-        if dir_key.is_none() && !g.meta.is_empty() {
+        if dir_key.is_none()
+            && !g.meta.is_empty()
+            && !out.iter().any(|e| e.name == crate::path::META_DIR)
+        {
             out.push(DirEntry {
                 name: crate::path::META_DIR.to_string(),
                 kind: EntryKind::Dir,
@@ -591,7 +625,7 @@ impl Fs for SimFs {
     }
 
     fn open_read(&self, p: &RelPath) -> Result<Box<dyn FsRead>, FsError> {
-        let g = self.counted()?;
+        let g = self.counted("open_read", p.as_str())?;
         if matches!(g.walk_ancestors(p)?, Walk::Missing) {
             return Err(FsError::NotFound);
         }
@@ -613,7 +647,7 @@ impl Fs for SimFs {
 
     fn create_new(&self, p: &RelPath) -> Result<Box<dyn FsWrite>, FsError> {
         let now = self.clock.now();
-        let mut g = self.counted()?;
+        let mut g = self.counted("create_new", p.as_str())?;
         if matches!(g.walk_ancestors(p)?, Walk::Missing) {
             return Err(FsError::NotFound);
         }
@@ -640,7 +674,7 @@ impl Fs for SimFs {
     }
 
     fn move_durable(&self, from: &RelPath, to: &RelPath, replace: bool) -> Result<(), FsError> {
-        let mut g = self.counted()?;
+        let mut g = self.counted("move", from.as_str())?;
         for p in [from, to] {
             if matches!(g.walk_ancestors(p)?, Walk::Missing) {
                 return Err(FsError::NotFound);
@@ -686,7 +720,7 @@ impl Fs for SimFs {
     }
 
     fn remove_file(&self, p: &RelPath) -> Result<(), FsError> {
-        let mut g = self.counted()?;
+        let mut g = self.counted("remove_file", p.as_str())?;
         if matches!(g.walk_ancestors(p)?, Walk::Missing) {
             return Err(FsError::NotFound);
         }
@@ -709,7 +743,7 @@ impl Fs for SimFs {
 
     fn create_dir(&self, p: &RelPath) -> Result<(), FsError> {
         let now = self.clock.now();
-        let mut g = self.counted()?;
+        let mut g = self.counted("create_dir", p.as_str())?;
         if matches!(g.walk_ancestors(p)?, Walk::Missing) {
             return Err(FsError::NotFound);
         }
@@ -732,12 +766,14 @@ impl Fs for SimFs {
 
     fn meta_read(&self, name: &str) -> Result<Option<Vec<u8>>, FsError> {
         check_meta_name(name)?;
-        Ok(self.counted()?.meta.get(name).cloned())
+        Ok(self.counted("meta_read", name)?.meta.get(name).cloned())
     }
 
     fn meta_write(&self, name: &str, data: &[u8]) -> Result<(), FsError> {
         check_meta_name(name)?;
-        self.counted()?.meta.insert(name.to_string(), data.to_vec());
+        self.counted("meta_write", name)?
+            .meta
+            .insert(name.to_string(), data.to_vec());
         Ok(())
     }
 }

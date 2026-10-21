@@ -1,7 +1,7 @@
 //! The per-folder SQLite index: what the engine believes every path currently is.
 
 use crate::hash::{DeviceId, FolderUid, Hash, TeamId};
-use crate::path::RelPath;
+use crate::path::{PathKey, RelPath};
 use crate::time::Timestamp;
 use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
 use std::io;
@@ -31,6 +31,9 @@ pub enum IndexError {
     /// `create` refused to overwrite an existing database.
     #[error("index already exists")]
     AlreadyExists,
+    /// A caller asked for something the index cannot represent.
+    #[error("invalid request: {0}")]
+    Invalid(&'static str),
     /// Any other database failure.
     #[error("index database error: {0}")]
     Sqlite(String),
@@ -110,6 +113,80 @@ pub mod meta_keys {
     pub const TEAM_ID: &str = "team_id";
     /// This device's [`DeviceId`](crate::hash::DeviceId), 32 bytes.
     pub const LOCAL_DEVICE: &str = "local_device";
+    /// The sequence of this device's latest signed update, 8 bytes little endian.
+    pub const LOCAL_SEQ: &str = "local_seq";
+    /// The signed roster currently in force.
+    pub const ROSTER: &str = "roster";
+}
+
+/// A signed update kept in the index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredUpdate {
+    /// The canonical payload bytes.
+    pub payload: Vec<u8>,
+    /// The origin's signature over them.
+    pub signature: [u8; 64],
+    /// BLAKE3 of the payload.
+    pub payload_hash: Hash,
+    /// Key of the path the update is for.
+    pub path_key: PathKey,
+}
+
+/// A file in the trash directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrashRow {
+    /// File name inside the trash directory.
+    pub name: String,
+    /// Where the file lived.
+    pub orig_path: RelPath,
+    /// BLAKE3 of the content when it was trashed.
+    pub file_hash: Hash,
+    /// Size in bytes.
+    pub size: u64,
+    /// When it was trashed; the 30 days count from here.
+    pub deleted_at: Timestamp,
+    /// The op that moved it.
+    pub op_id: crate::journal::OpId,
+}
+
+/// A batch held by the mass-change guard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoldRow {
+    /// Stable per direction and origin, so a newer scan replaces the held set.
+    pub batch_id: [u8; 16],
+    /// 0 for a local batch, 1 for an incoming one.
+    pub direction: u8,
+    /// The sending device, for incoming batches.
+    pub origin: Option<DeviceId>,
+    /// Hash of the path set the user is shown.
+    pub path_set_hash: Hash,
+    /// Files the batch would delete.
+    pub deletes: u64,
+    /// Existing files the batch would overwrite.
+    pub overwrites: u64,
+    /// When the hold was created.
+    pub created_at: Timestamp,
+    /// The held changes, encoded by the guard.
+    pub items: Vec<u8>,
+}
+
+/// Two different signed payloads for one `(origin, sequence)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredEquivocation {
+    /// The device that signed both.
+    pub origin: DeviceId,
+    /// The contested sequence.
+    pub seq: u64,
+    /// The payload seen first.
+    pub payload_a: Vec<u8>,
+    /// Signature over the first payload.
+    pub sig_a: [u8; 64],
+    /// The payload seen second.
+    pub payload_b: Vec<u8>,
+    /// Signature over the second payload.
+    pub sig_b: [u8; 64],
+    /// When the conflict was seen.
+    pub seen_at: Timestamp,
 }
 
 /// An open, verified index.

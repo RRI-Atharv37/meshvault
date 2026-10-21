@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 blake3 = "1.8"
+crc32c = "0.6"
+ed25519-dalek = "3.0"
 fastcdc = "5.0"
 notify = "8.2"
 rusqlite = { version = "0.40", features = ["bundled"] }
