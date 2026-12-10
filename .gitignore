@@ -1,3 +1,44 @@
 /target/
 /.idea/
 /.project/
+
+# Secrets: keys, certificates, tokens, credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*.der
+*.gpg
+*.asc
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.secret
+*.secrets
+secrets/
+credentials.json
+credentials.toml
+service-account*.json
+.npmrc
+.pypirc
+.netrc
+.cargo/credentials
+.cargo/credentials.toml
+
+# Local engine state
+.meshvault/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
